@@ -1,0 +1,38 @@
+# 运行时数据（视频、音频、字幕、数据库、日志、模型）
+data/
+
+# 便携运行环境（setup 自动下载的 Python/Node/ffmpeg，不进版本库）
+tools/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Electron
+node_modules/
+dist/
+out/
+
+# 打包产物（绝不进 Git；正常输出到项目外，此为防线兜底）
+release-staging/
+EchoLearn-portable-win64.zip
+
+# 环境配置（含密钥，只提交 .env.example）
+.env
+
+# 内部协作/敏感文档（不进公开仓库，本地保留）
+AGENTS.md
+CLAUDE.md
+.duo/
+docs/PROGRESS.md
+docs/ERROR_LOG.md
+docs/projects/
+docs/integrations/
+apps/server/scripts/
+apps/server/preview_new.json
+
+# 系统文件
+.DS_Store
+Thumbs.db
