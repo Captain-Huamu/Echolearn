@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/EmptyState";
 import { useTasksStore } from "@/stores/tasks";
 import { Input } from "@/components/ui/input";
-import { batchAction, deleteVideo, downloadVideo, fetchVideos, redownloadFailed, resegmentDegraded, setVideoAlbum } from "@/lib/api/videos";
+import { batchAction, deleteVideo, downloadVideo, fetchVideos, redownloadFailed, setVideoAlbum } from "@/lib/api/videos";
 import { createAlbum, deleteAlbum, fetchAlbums, renameAlbum, type Album } from "@/lib/api/albums";
 import { toast } from "@/stores/toast";
 import type { TrackFlags, VideoSummary } from "@/types/video";
@@ -386,16 +386,6 @@ export function LibraryPage() {
     }
   };
 
-  const handleResegmentDegraded = async () => {
-    if (!confirm(`将串行重新 AI 断句 ${degradedCount} 个视频（逐个调用 LLM，耗时较长）？`)) return;
-    try {
-      await resegmentDegraded();
-      toast.info("重新断句任务已创建，进度见任务中心");
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
-  };
-
   const openBatchSpace = (mid: string) => {
     setBatchSpace(`https://space.bilibili.com/${mid}`);
     setDialogOpen(true);
@@ -472,8 +462,6 @@ export function LibraryPage() {
 
   // 下载失败（无视频文件且不在下载中）的数量，供「重新下载失败项」按钮
   const failedCount = videos.filter((v) => !v.has_file && !downloadingIds.has(v.id)).length;
-  // AI 断句失败/未对齐（有文件但 align_mode != llm）的数量，供「重新断句失败项」按钮
-  const degradedCount = videos.filter((v) => v.has_file && v.align_mode !== "llm").length;
 
   // 专辑折叠：全部模式下按专辑分组，可折叠避免某专辑过长
   const [collapsedAlbums, setCollapsedAlbums] = useState<Set<number | null>>(new Set());
@@ -526,13 +514,6 @@ export function LibraryPage() {
             title="串行重新下载所有下载失败（无视频文件）的视频">
             <RotateCcw className="mr-1 h-4 w-4" />
             重新下载失败项（{failedCount}）
-          </Button>
-        )}
-        {degradedCount > 0 && (
-          <Button variant="outline" className="text-violet-500" onClick={handleResegmentDegraded}
-            title="串行重新 AI 断句所有失败/未对齐的视频（断点继续）">
-            <RotateCcw className="mr-1 h-4 w-4" />
-            重新断句失败项（{degradedCount}）
           </Button>
         )}
         <Button onClick={() => { setBatchSpace(null); setDialogOpen(true); }}>
