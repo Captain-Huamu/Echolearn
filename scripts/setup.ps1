@@ -68,13 +68,13 @@ function Download-File([string]$url, [string]$dest, [string]$label = "") {
     }
 }
 
-# 测速：下载前 2MB，返回字节/秒；失败返回 0
+# 测速：下载前 512KB，返回字节/秒；失败返回 0（样本小、超时短，慢源不会拖太久）
 function Test-Speed([string]$url) {
     try {
         $req = [System.Net.HttpWebRequest]::Create($url)
-        $req.Timeout = 8000
-        $req.ReadWriteTimeout = 8000
-        $req.AddRange(0, 2097151)
+        $req.Timeout = 5000
+        $req.ReadWriteTimeout = 5000
+        $req.AddRange(0, 524287)
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         $resp = $req.GetResponse()
         $src = $resp.GetResponseStream()
@@ -418,29 +418,46 @@ if (-not $Py) {
                 Copy-Item $src (Join-Path $ToolsDir "python\$dll") -Force
             }
         }
-        # 引导 pip：镜像源走阿里云（实测清华源对 wheel 链接返回 403）；官方源走 bootstrap.pypa.io
+        # 引导 pip：优先用仓库内置的 pip wheel（离线、秒级、零网络）；失败再回退在线引导
         $pyExe = Join-Path $ToolsDir "python\python.exe"
         $gpOk = $false
-        $getpip = Join-Path $ToolsDir "get-pip.py"
-        $getpipUrls = if ($useMirror) {
-            @("https://mirrors.aliyun.com/pypi/get-pip.py", "https://bootstrap.pypa.io/get-pip.py")
-        } else {
-            @("https://bootstrap.pypa.io/get-pip.py")
-        }
-        $pipIndices = if ($useMirror) {
-            @("https://mirrors.aliyun.com/pypi/simple/", "https://pypi.org/simple")
-        } else {
-            @("https://pypi.org/simple")
-        }
-        foreach ($u in $getpipUrls) {
+        $vendoredPip = Join-Path $PSScriptRoot "vendor\pip-26.3.1-py3-none-any.whl"
+        if (Test-Path $vendoredPip) {
             try {
-                Download-File $u $getpip "pip 引导脚本"
-                foreach ($idx in $pipIndices) {
-                    & $pyExe $getpip -i $idx 2>&1 | Out-Null
-                    if ($LASTEXITCODE -eq 0) { $gpOk = $true; break }
-                }
-                if ($gpOk) { break }
+                Write-Host "  用内置 pip wheel 离线安装 ..." -ForegroundColor Green
+                $spDir = Join-Path $ToolsDir "python\Lib\site-packages"
+                New-Item -ItemType Directory -Force -Path $spDir | Out-Null
+                $whlZip = Join-Path $ToolsDir "pip-wheel.zip"
+                Copy-Item $vendoredPip $whlZip -Force
+                Expand-Archive -Path $whlZip -DestinationPath $spDir -Force
+                Remove-Item $whlZip -Force
+                & $pyExe -m pip --version 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) { $gpOk = $true }
             } catch { }
+        }
+        if (-not $gpOk) {
+            Write-Host "  内置 pip 不可用，回退在线引导 ..." -ForegroundColor Yellow
+            $getpip = Join-Path $ToolsDir "get-pip.py"
+            $getpipUrls = if ($useMirror) {
+                @("https://mirrors.aliyun.com/pypi/get-pip.py", "https://bootstrap.pypa.io/get-pip.py")
+            } else {
+                @("https://bootstrap.pypa.io/get-pip.py")
+            }
+            $pipIndices = if ($useMirror) {
+                @("https://mirrors.aliyun.com/pypi/simple/", "https://pypi.org/simple")
+            } else {
+                @("https://pypi.org/simple")
+            }
+            foreach ($u in $getpipUrls) {
+                try {
+                    Download-File $u $getpip "pip 引导脚本"
+                    foreach ($idx in $pipIndices) {
+                        & $pyExe $getpip -i $idx 2>&1 | Out-Null
+                        if ($LASTEXITCODE -eq 0) { $gpOk = $true; break }
+                    }
+                    if ($gpOk) { break }
+                } catch { }
+            }
         }
         if ($useMirror -and -not $gpOk) {
             try {
