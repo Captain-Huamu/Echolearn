@@ -1,0 +1,29 @@
+# EchoLearn 后端依赖（Python 3.11）
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.29,<1.0
+pydantic>=2.6,<3.0
+pydantic-settings>=2.2,<3.0
+SQLAlchemy>=2.0,<3.0
+alembic>=1.13,<2.0
+websockets>=12.0,<14.0
+
+# 阶段 2：下载 / 字幕 / OCR
+yt-dlp>=2024.10        # B 站视频与 CC 字幕下载
+rapidfuzz>=3.9         # 文本相似度（字幕去重、听写比对）
+paddlepaddle>=3.0      # PaddleOCR 推理引擎（CPU 版；Windows 需禁用 MKLDNN，见 ocr.py）
+paddleocr>=3.0         # OCR 烧录字幕识别（3.x API）
+Pillow>=10.0           # 图像尺寸读取
+
+# 阶段 4：AI 听写（ASR）
+faster-whisper>=1.1    # 本地 Whisper（CPU + small 默认；模型经 HF 镜像下载到 data/models/whisper）
+httpx>=0.27            # 云端 ASR / LLM（OpenAI 兼容接口）请求
+
+# 阶段 8：备份
+python-multipart>=0.0.9  # FastAPI 文件上传（备份导入）
+
+# 测试
+pytest>=8.0            # 单元测试
+# edge-tts / pyttsx3 仅用于端到端测试的语音合成（非应用依赖，不写入）
+
+# 批次 E：B 站扫码登录
+qrcode>=7.4           # 扫码登录二维码 PNG 生成
