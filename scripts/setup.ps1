@@ -455,5 +455,5 @@ if (-not $depsLocal) {
 }
 
 Write-Host "`n===== 安装完成 =====" -ForegroundColor Green
-Write-Host "启动：双击项目根目录「启动 EchoLearn.bat」"
+Write-Host "启动：双击项目根目录「EchoLearn.bat」"
 Write-Host "  （首次启动会自动构建一次前端；之后直接开窗口）"

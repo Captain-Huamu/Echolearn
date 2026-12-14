@@ -195,7 +195,6 @@ $allowlist = @(
     "tools\python",
     "tools\node",
     "tools\ffmpeg",
-    "启动 EchoLearn.bat",
     "EchoLearn.bat",
     "README.md"
 )
@@ -399,7 +398,7 @@ Write-Host "大小: ${sizeMB} MB"
 Write-Host ""
 Write-Host "验收步骤（缺一不可）："
 Write-Host "  1. 把 ZIP 拷到一台【干净的 Windows】，解压到【全新目录】"
-Write-Host "  2. 双击「启动 EchoLearn.bat」，确认后端启动、窗口打开"
+Write-Host "  2. 双击「EchoLearn.bat」，确认后端启动、窗口打开"
 Write-Host "  3. 实测：视频导入、OCR、Whisper 听写、生词本截图识别、备份"
 Write-Host "注意：Whisper/Paddle 模型首次使用才下载，成品并非完全离线；"
 Write-Host "      分发时请带上 licenses\ 目录里的第三方许可证与源码要约。"
