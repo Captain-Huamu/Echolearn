@@ -30,10 +30,79 @@ Write-Host ""
 
 function Test-Command($name) { return [bool](Get-Command $name -ErrorAction SilentlyContinue) }
 
-# 下载 zip 并解压；返回 $null 表示失败（600 秒超时，卡死的源不会拖死整个安装）
-function Download-ExtractZip($url, $destDir) {
+# 下载文件并显示百分比进度条（Write-Progress）；失败自动重试，卡死 2 分钟即超时换源
+function Download-File([string]$url, [string]$dest, [string]$label = "") {
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $req = $null; $resp = $null; $src = $null; $dst = $null
+        try {
+            $req = [System.Net.HttpWebRequest]::Create($url)
+            $req.Timeout = 120000
+            $req.ReadWriteTimeout = 120000
+            $resp = $req.GetResponse()
+            $total = [int64]$resp.ContentLength
+            $src = $resp.GetResponseStream()
+            $dst = [System.IO.File]::Create($dest)
+            $buf = New-Object byte[] 65536
+            $done = [int64]0
+            while (($n = $src.Read($buf, 0, $buf.Length)) -gt 0) {
+                $dst.Write($buf, 0, $n)
+                $done += $n
+                if ($total -gt 0) {
+                    $pct = [int](($done * 100) / $total)
+                    $mb = "{0:N1} / {1:N1} MB" -f ($done / 1MB), ($total / 1MB)
+                    Write-Progress -Activity ("下载：" + $label) -PercentComplete $pct -Status ("$mb  ($pct%)")
+                } else {
+                    Write-Progress -Activity ("下载：" + $label) -Status ("已下载 {0:N1} MB" -f ($done / 1MB))
+                }
+            }
+            return
+        } catch {
+            if ($attempt -ge 2) { throw }
+            Write-Host "  下载 $label 失败，重试 $attempt/2 ..." -ForegroundColor Yellow
+        } finally {
+            if ($dst) { try { $dst.Close() } catch { } }
+            if ($src) { try { $src.Close() } catch { } }
+            if ($resp) { try { $resp.Close() } catch { } }
+            Write-Progress -Activity ("下载：" + $label) -Completed
+        }
+    }
+}
+
+# 测速：下载前 2MB，返回字节/秒；失败返回 0
+function Test-Speed([string]$url) {
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($url)
+        $req.Timeout = 8000
+        $req.ReadWriteTimeout = 8000
+        $req.AddRange(0, 2097151)
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $resp = $req.GetResponse()
+        $src = $resp.GetResponseStream()
+        $buf = New-Object byte[] 65536
+        $n = 0
+        while (($r = $src.Read($buf, 0, $buf.Length)) -gt 0) { $n += $r }
+        $sw.Stop()
+        $src.Close(); $resp.Close()
+        if ($sw.Elapsed.TotalSeconds -le 0) { return 0 }
+        return [int64]($n / $sw.Elapsed.TotalSeconds)
+    } catch {
+        return 0
+    }
+}
+
+# 总进度：阶段计数器（整个安装共 7 个阶段）
+$script:StageTotal = 7
+$script:StageNow = 0
+function Next-Stage([string]$name) {
+    $script:StageNow++
+    Write-Host ""
+    Write-Host ("[{0}/{1}] {2}" -f $script:StageNow, $script:StageTotal, $name) -ForegroundColor Green
+}
+
+# 下载 zip 并解压（带百分比进度）；返回 $null 表示失败
+function Download-ExtractZip($url, $destDir, [string]$label = "") {
     $zip = Join-Path $ToolsDir ([System.IO.Path]::GetFileName($url))
-    Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing -TimeoutSec 600
+    Download-File $url $zip $label
     Expand-Archive -Path $zip -DestinationPath $destDir -Force
     Remove-Item $zip -Force
 }
@@ -55,7 +124,7 @@ $depsLocal = $false
 if (Test-Path $DepsZip) {
     Write-Host "[依赖包] 检测到 EchoLearn-deps-win64.zip，校验并本地安装（不联网）..." -ForegroundColor Green
     try {
-        # 1) SHA-256 完整性校验（.sha256 文件与 ZIP 同目录；缺失则跳过校验仅告警）
+        # 1) SHA-256 完整性校验（.sha256 文件与 ZIP 同目录；缺失则拒绝安装，保证离线安装完整性）
         $shaFile = "$DepsZip.sha256"
         if (Test-Path $shaFile) {
             $want = (Get-Content $shaFile -Raw).Split(' ')[0].Trim().ToLower()
@@ -65,7 +134,7 @@ if (Test-Path $DepsZip) {
             }
             Write-Host "[依赖包] SHA-256 校验通过" -ForegroundColor Green
         } else {
-            Write-Warning "未找到 .sha256 校验文件，跳过完整性校验"
+            throw "缺少 .sha256 校验文件。请从 Releases 一并下载同名校验文件；如需跳过校验，请改用在线安装（删除依赖包后运行一键安装）"
         }
         # 2) 解压到项目内临时 staging（失败可整体清理重试，不污染项目）
         $depStaging = Join-Path $Root ".deps-extract-tmp"
@@ -123,6 +192,7 @@ Get-ChildItem $ToolsDir -File -ErrorAction SilentlyContinue |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
 # ---- 0.6 ffmpeg（便携，tools\ffmpeg\bin；打包发布必须自带，系统 ffmpeg 不算数） ----
+Next-Stage "准备 ffmpeg"
 $FfmpegBin = Join-Path $ToolsDir "ffmpeg\bin"
 if (-not (Test-Path (Join-Path $FfmpegBin "ffmpeg.exe"))) {
     # 0) 优先用本机 winget 已装的版本直接本地复制（免下载，秒级）
@@ -147,10 +217,10 @@ if (-not (Test-Path (Join-Path $FfmpegBin "ffmpeg.exe"))) {
         New-Item -ItemType Directory -Force -Path $tmp | Out-Null
         try {
             New-Item -ItemType Directory -Force -Path $FfmpegBin | Out-Null
-            Invoke-WebRequest -Uri "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64" -OutFile (Join-Path $FfmpegBin "ffmpeg.exe") -UseBasicParsing -TimeoutSec 600
-            Invoke-WebRequest -Uri "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/win32-x64.LICENSE" -OutFile (Join-Path $ToolsDir "ffmpeg\LICENSE.txt") -UseBasicParsing -TimeoutSec 120
+            Download-File "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64" (Join-Path $FfmpegBin "ffmpeg.exe") "ffmpeg"
+            Download-File "https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/win32-x64.LICENSE" (Join-Path $ToolsDir "ffmpeg\LICENSE.txt") "ffmpeg 许可证"
             $t2 = Join-Path $tmp "ffprobe.tgz"
-            Invoke-WebRequest -Uri "https://registry.npmmirror.com/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz" -OutFile $t2 -UseBasicParsing -TimeoutSec 600
+            Download-File "https://registry.npmmirror.com/@ffprobe-installer/win32-x64/-/win32-x64-5.1.0.tgz" $t2 "ffprobe"
             $tar = Join-Path $env:WINDIR "System32\tar.exe"
             & $tar -xzf $t2 -C $tmp
             if (Locate-And-Copy $tmp "ffprobe.exe" $FfmpegBin) {
@@ -235,6 +305,7 @@ if (-not (Test-Path (Join-Path $FfmpegBin "ffmpeg.exe"))) {
 }
 
 # ---- 0.7 Node（便携，tools\node；要求 20+；打包发布必须自带，系统 node 不算数） ----
+Next-Stage "准备 Node.js"
 $NodeDir = Join-Path $ToolsDir "node"
 function Test-NodeOk([string]$nodeCmd) {
     try {
@@ -277,6 +348,7 @@ if (Test-Path (Join-Path $NodeDir "npm.cmd")) {
 }
 
 # ---- 0.8 准备便携 Python 3.11（tools\python，不走 venv，随项目搬动不失效） ----
+Next-Stage "准备 Python 3.11"
 $Py = ""
 $verLine = ""
 
@@ -298,15 +370,39 @@ if ($localPy) {
 # 没有就装：嵌入式 3.11（镜像源走华为云快线；官方源走 python.org）；失败回退 uv
 if (-not $Py) {
     $embedOk = $false
-    $embedUrl = if ($useMirror) {
-        "https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-embed-amd64.zip"
+    $embedUrls = if ($useMirror) {
+        @(
+            "https://mirrors.huaweicloud.com/python/3.11.9/python-3.11.9-embed-amd64.zip",
+            "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip"
+        )
     } else {
-        "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip"
+        @("https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip")
     }
-    Write-Host "[python] 下载嵌入式 3.11 ..." -ForegroundColor Yellow
+    Write-Host "[python] 测速并下载嵌入式 3.11 ..." -ForegroundColor Yellow
     try {
         $zip = Join-Path $ToolsDir "python-embed.zip"
-        Invoke-WebRequest -Uri $embedUrl -OutFile $zip -UseBasicParsing -TimeoutSec 600
+        # 先测速各源，选最快的下载（失败再按顺序回退）
+        $bestUrl = $null; $bestSpeed = [int64]0
+        foreach ($embedUrl in $embedUrls) {
+            $s = Test-Speed $embedUrl
+            $kb = if ($s -gt 0) { [math]::Round($s / 1KB) } else { 0 }
+            Write-Host ("  测速 {0} KB/s : {1}" -f $kb, $embedUrl)
+            if ($s -gt $bestSpeed) { $bestSpeed = $s; $bestUrl = $embedUrl }
+        }
+        if (-not $bestUrl) { throw "所有 Python 源均不可达" }
+        Write-Host ("  选择最快源（{0} KB/s）..." -f [math]::Round($bestSpeed / 1KB))
+        $ordered = @($bestUrl) + @($embedUrls | Where-Object { $_ -ne $bestUrl })
+        $dlOk = $false
+        foreach ($embedUrl in $ordered) {
+            try {
+                Download-File $embedUrl $zip "Python 3.11"
+                $dlOk = $true
+                break
+            } catch {
+                Write-Host "  该源失败，试下一个 ..." -ForegroundColor Yellow
+            }
+        }
+        if (-not $dlOk) { throw "嵌入式 Python 下载失败（所有源均不可用）" }
         Expand-Archive -Path $zip -DestinationPath (Join-Path $ToolsDir "python") -Force
         Remove-Item $zip -Force
         # 启用 site（pip 装进 site-packages 的包才能被 import）
@@ -331,12 +427,19 @@ if (-not $Py) {
         } else {
             @("https://bootstrap.pypa.io/get-pip.py")
         }
-        $getpipIndex = if ($useMirror) { "https://mirrors.aliyun.com/pypi/simple/" } else { "https://pypi.org/simple" }
+        $pipIndices = if ($useMirror) {
+            @("https://mirrors.aliyun.com/pypi/simple/", "https://pypi.org/simple")
+        } else {
+            @("https://pypi.org/simple")
+        }
         foreach ($u in $getpipUrls) {
             try {
-                Invoke-WebRequest -Uri $u -OutFile $getpip -UseBasicParsing -TimeoutSec 120
-                & $pyExe $getpip -i $getpipIndex 2>&1 | Out-Null
-                if ($LASTEXITCODE -eq 0) { $gpOk = $true; break }
+                Download-File $u $getpip "pip 引导脚本"
+                foreach ($idx in $pipIndices) {
+                    & $pyExe $getpip -i $idx 2>&1 | Out-Null
+                    if ($LASTEXITCODE -eq 0) { $gpOk = $true; break }
+                }
+                if ($gpOk) { break }
             } catch { }
         }
         if ($useMirror -and -not $gpOk) {
@@ -347,7 +450,7 @@ if (-not $Py) {
                     $wurl = $m.Groups[1].Value
                     if (-not $wurl.StartsWith('http')) { $wurl = "https://mirrors.aliyun.com" + $wurl }
                     $whl = Join-Path $ToolsDir "pip.whl"
-                    Invoke-WebRequest -Uri $wurl -OutFile $whl -UseBasicParsing -TimeoutSec 300
+                    Download-File $wurl $whl "pip wheel"
                     # Expand-Archive 只认 .zip 扩展名，先改名
                     Copy-Item $whl "$whl.zip" -Force
                     Expand-Archive -Path "$whl.zip" -DestinationPath (Join-Path $ToolsDir "python\Lib\site-packages") -Force
@@ -413,32 +516,46 @@ if (-not $Py) {
 Write-Host "使用 Python: $Py ($verLine)"
 
 # ---- 1. 安装后端依赖（装进便携 Python，不走 venv；依赖包解压安装时跳过） ----
+Next-Stage "安装后端依赖（pip）"
 $ServerDir = Join-Path $Root "apps\server"
 if (-not $depsLocal) {
-    Write-Host "安装后端依赖（装进便携 Python；--break-system-packages 兼容 uv/嵌入式环境）..."
+    Write-Host "安装后端依赖（PaddleOCR 等约 1GB，每个包都会显示下载进度条）..."
     if ($useMirror) {
         $PipIndex = if ($env:PIP_INDEX_URL) { $env:PIP_INDEX_URL } else { "https://mirrors.aliyun.com/pypi/simple/" }
-        & $Py -m pip install --break-system-packages -i $PipIndex -r (Join-Path $ServerDir "requirements.txt")
+        & $Py -m pip install --break-system-packages --progress-bar on -i $PipIndex -r (Join-Path $ServerDir "requirements.txt")
         if ($LASTEXITCODE -ne 0) {
             Write-Host "镜像源安装失败，回退官方 PyPI 重试 ..." -ForegroundColor Yellow
-            & $Py -m pip install --break-system-packages -i https://pypi.org/simple -r (Join-Path $ServerDir "requirements.txt")
+            & $Py -m pip install --break-system-packages --progress-bar on -i https://pypi.org/simple -r (Join-Path $ServerDir "requirements.txt")
             if ($LASTEXITCODE -ne 0) { Write-Host "后端依赖安装失败" -ForegroundColor Red; exit 1 }
         }
     } else {
-        & $Py -m pip install --break-system-packages -i https://pypi.org/simple -r (Join-Path $ServerDir "requirements.txt")
+        & $Py -m pip install --break-system-packages --progress-bar on -i https://pypi.org/simple -r (Join-Path $ServerDir "requirements.txt")
         if ($LASTEXITCODE -ne 0) { Write-Host "后端依赖安装失败" -ForegroundColor Red; exit 1 }
     }
 } else {
     Write-Host "后端依赖已随依赖包安装，跳过" -ForegroundColor Green
 }
 
+# ---- 1.5 预下载 AI 模型（在线模式；依赖包模式已内置模型） ----
+Next-Stage "预下载 AI 模型（Whisper + OCR）"
+if (-not $depsLocal) {
+    & $Py (Join-Path $PSScriptRoot "prefetch_models.py") $Root
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "模型预下载失败（不影响安装，首次使用时自动补下）" -ForegroundColor Yellow
+    }
+} else {
+    Write-Host "AI 模型已随依赖包安装，跳过" -ForegroundColor Green
+}
+
 # ---- 2. 数据库迁移 ----
+Next-Stage "数据库迁移"
 Write-Host "执行数据库迁移（alembic upgrade head）..."
 Push-Location $ServerDir
 & $Py -m alembic upgrade head
 Pop-Location
 
 # ---- 3. 安装前端依赖（镜像源走 npmmirror；官方源走 npm 官方注册表；依赖包解压安装时跳过） ----
+Next-Stage "安装前端依赖（npm）"
 $DesktopDir = Join-Path $Root "apps\desktop"
 if (-not $depsLocal) {
     Write-Host "安装前端依赖 ..."
