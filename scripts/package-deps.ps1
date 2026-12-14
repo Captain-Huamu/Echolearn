@@ -178,21 +178,25 @@ Write-Host "  许可证: ffmpeg 源码要约 -> licenses\ffmpeg-SOURCE.txt"
 
 $info = Join-Path $Staging "deps-info.txt"
 $commit = "unknown"
+$tag = "unknown"
 try {
-    $commit = (& git -C $Root rev-parse --short HEAD 2>$null | Out-String).Trim()
+    $commit = (& git -C $Root rev-parse HEAD 2>$null | Out-String).Trim()
+    $tag = (& git -C $Root describe --tags --abbrev=0 2>$null | Out-String).Trim()
 } catch { }
 if (-not $commit) { $commit = "unknown" }
+if (-not $tag) { $tag = "unknown" }
 @"
 EchoLearn 依赖包
 ================
-匹配的 EchoLearn 版本/提交: $commit
+依赖包版本: $tag
+对应源码提交: $commit
 打包时间: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 内容：便携 Python 3.11（含后端全部 pip 依赖）、便携 Node（含前端全部 npm 依赖）、
       ffmpeg/ffprobe、Whisper 模型（small/tiny）、PaddleOCR 模型（PP-OCRv5 mobile）。
 用途：与 EchoLearn 源码放在同一文件夹，双击「一键安装.bat」即本地解压安装，
       全程不联网、不写系统环境（全部装入项目 tools\ 与 data\models）。
 "@ | Out-File -FilePath $info -Encoding UTF8
-Write-Host "  已写入 deps-info.txt（对应提交: $commit）"
+Write-Host "  已写入 deps-info.txt（版本 $tag，提交 $commit）"
 
 # ---- 5/6 内容扫描（第三方文本元数据查本机路径泄露） ----
 Write-Host "5/6 内容扫描 ..."
