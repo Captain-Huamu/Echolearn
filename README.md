@@ -3,7 +3,7 @@
 > **本地优先 + AI 增强的英语精听与默写桌面应用**：下载 B 站视频 → 自动生成双语字幕 → 逐句精听默写 → 生词收录复习，数据全程本地，AI 智能翻译校对。
 
 [![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![platform](https://img.shields.io/badge/platform-Windows%2010%2B-blue?style=flat-square)]()
+[![platform](https://img.shields.io/badge/platform-Windows%20%2F%20macOS-blue?style=flat-square)]()
 [![release](https://img.shields.io/badge/release-deps--v1.0.0-brightgreen?style=flat-square)](https://github.com/Captain-Huamu/Echolearn/releases)
 [![backend](https://img.shields.io/badge/backend-FastAPI%20%2B%20SQLite-blue?style=flat-square)]()
 
@@ -114,6 +114,16 @@
 1. 下载源码并解压
 2. 双击 **`一键安装.bat`**，菜单选 **官方源** 或 **镜像源**（国内推荐镜像）
 3. 双击 **`EchoLearn.bat`** 启动
+
+### 方式三：macOS / Linux
+1. 下载源码并解压
+2. 终端运行安装（自动用 brew 装 python@3.11 / node / ffmpeg）：
+   ```bash
+   bash scripts/setup.sh
+   ```
+3. 双击 **`EchoLearn.command`**（或终端运行 `./EchoLearn.command`）启动
+
+> macOS 目前为**源码运行方式**（不提供离线依赖包），首次使用 Whisper/OCR 会从快线镜像下载模型。
 
 ---
 
